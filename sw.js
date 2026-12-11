@@ -1,4 +1,4 @@
-const CACHE = "kahroba-v11-14";
+const CACHE = "kahroba-v12-17";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icon.svg"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
