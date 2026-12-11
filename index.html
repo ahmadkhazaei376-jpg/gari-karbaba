@@ -143,7 +143,7 @@ summary{cursor:pointer;font-size:12px;font-weight:800;color:var(--ink)}
      </svg>
     </div>
     <div class="brandSub">G A L L E R Y &nbsp; K A H R O B A</div>
-    <div class="badge">نسخه ۱۱ — انبار کدگذاری، گزارش‌ها و ارسال رسیدها</div>
+    <div class="badge">نسخه ۱۲ — جزئیات کامل فاکتور و مدل جنس</div>
     <div>
      <button id="installBtn">📲 نصب برنامه</button>
     </div>
@@ -336,6 +336,9 @@ summary{cursor:pointer;font-size:12px;font-weight:800;color:var(--ink)}
        <option value="11">سکه پارسیان</option>
        <option value="12">سایر</option>
       </select>
+     </div>
+     <div class="row">
+      <label for="stModel">مدل (دلخواه)</label> <input id="stModel" class="input" type="text" placeholder="مثلاً ۱۸ عیار نگین‌دار">
      </div>
      <div class="row">
       <label for="stKind">نوع</label>
@@ -616,7 +619,21 @@ async function copyText(txt, msg){
     ta.select(); document.execCommand("copy"); ta.remove(); toast(msg);
   }
 }
-function jget(k, d){ try{ return JSON.parse(localStorage.getItem(k)) || d; }catch(e){ return d; } }
+function jget(k, d){
+  try{
+    const raw = JSON.parse(localStorage.getItem(k));
+    if(raw === null || raw === undefined) return d;
+    if(Array.isArray(raw)) return raw.filter(x => x && typeof x === "object");
+    if(typeof raw === "object") return raw;
+    return raw;
+  }catch(e){ return d; }
+}
+function cleanArc(a){
+  return jget(a, []).filter(o => o && typeof o === "object").map(o => {
+    if(!Array.isArray(o.items)) o.items = [];
+    return o;
+  });
+}
 function jset(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ toast("حافظه پر است"); } }
 
 /* ---------- تب‌ها ---------- */
@@ -654,7 +671,7 @@ function addItemRow(data){
   });
   div.querySelector(".iName").addEventListener("input", () => {
     const typed = div.querySelector(".iName").value.trim();
-    const st = jget(STOCK, []).filter(x => x.status !== "فروخته‌شده");
+    const st = jget(STOCK, []).filter(x => x && typeof x === "object").filter(x => x.status !== "فروخته‌شده");
     let it = null;
     if(typed){
       it = st.find(x => (x.name + " | " + x.code) === typed || x.code === typed) ||
@@ -663,7 +680,7 @@ function addItemRow(data){
            st.find(x => x.name.includes(typed) && typed.length >= 2);
     }
     if(it){
-      div.querySelector(".iName").value = it.name;
+      div.querySelector(".iName").value = it.name + (it.model ? " (" + it.model + ")" : "");
       div.querySelector(".iWeight").value = it.weight;
       div.querySelector(".iMaking").value = it.making;
       div.querySelector(".iCode").value = it.code;
@@ -677,7 +694,7 @@ function fillFromStock(div, code){
   const st = jget(STOCK, []).filter(x => x.status !== "فروخته‌شده");
   const it = st.find(x => x.code === code) || st.find(x => x.code.startsWith(code) && code.length >= 2);
   if(it){
-    div.querySelector(".iName").value = it.name;
+    div.querySelector(".iName").value = it.name + (it.model ? " (" + it.model + ")" : "");
     div.querySelector(".iWeight").value = it.weight;
     div.querySelector(".iMaking").value = it.making;
     div.querySelector(".iCode").value = it.code;
@@ -927,7 +944,7 @@ function upsertCustomer(name, phone){
 }
 /* مانده هر مشتری — ضدخطا: رکوردهای ناقص نادیده گرفته می‌شوند */
 function custBalance(ph){
-  const txs = jget(TX, []).filter(t => t && t.phone === ph);
+  const txs = jget(TX, []).filter(x => x && typeof x === "object").filter(t => t && t.phone === ph);
   let gold = 0, debt = 0;
   txs.forEach(t => {
     const w = safe(t.weight);
@@ -947,7 +964,7 @@ function renderCustDatalists(){
   const stHtml = stc.map(x => '<option value="' + x.code + '">' + x.name + ' — ' + fmtFa(x.weight) + ' گرم</option>').join("");
   $("stockCodes").innerHTML = stHtml;
   const nm = $("itemNames");
-  if(nm) nm.innerHTML = stc.map(x => '<option value="' + escHtml(x.name + " | " + x.code) + '">' + x.kind + ' — ' + fmtFa(x.weight) + ' گرم</option>').join("");
+  if(nm) nm.innerHTML = stc.map(x => '<option value="' + escHtml(x.name + " | " + x.code) + '">' + x.kind + (x.model ? " — " + x.model : "") + ' — ' + fmtFa(x.weight) + ' گرم</option>').join("");
   const sc2 = $("stockCodes2");
   if(sc2) sc2.innerHTML = jget(STOCK, []).map(x => '<option value="' + x.code + '">' + x.name + '</option>').join("");
   const sel = $("repCust");
@@ -963,13 +980,13 @@ function renderCustList(){
   const div = $("custListDiv");
   if(!keys.length){ div.innerHTML = '<p class="note">مشتری‌ای یافت نشد. از فرم بالا یا صدور فاکتور (با موبایل) مشتری اضافه کنید.</p>'; return; }
   div.innerHTML = "";
-  keys.sort((a,b) => c[b].purchases.length - c[a].purchases.length).forEach(k => {
+  keys.sort((a,b) => (c[b].purchases || []).length - (c[a].purchases || []).length).forEach(k => {
     const cu = c[k], bal = custBalance(k);
     const el = document.createElement("div");
     el.className = "custItem";
     el.innerHTML =
       '<div class="custTop"><span>👤 ' + cu.name + '</span><span>' + cu.points + ' امتیاز</span></div>' +
-      '<div class="custMeta">📱 ' + fa2en(cu.phone) + ' — ' + cu.purchases.length + ' خرید — جمع خرید: ' + fmt(cu.purchases.reduce((a,x) => a + safe(x.total), 0)) + ' تومان</div>' +
+      '<div class="custMeta">📱 ' + fa2en(cu.phone) + ' — ' + (cu.purchases || []).length + ' خرید — جمع خرید: ' + fmt((cu.purchases || []).reduce((a,x) => a + safe(x.total), 0)) + ' تومان</div>' +
       (bal.gold > 0.001 ? '<div class="custMeta" style="color:#8a6d1a">⚖️ طلای نزد شما: ' + fmtFa(bal.gold) + ' گرم</div>' : '') +
       (bal.debt > 0.001 ? '<div class="custMeta" style="color:#9d2c2c">📕 بدهکار: ' + fmtFa(bal.debt) + ' گرم طلا</div>' : '') +
       (bal.debt < -0.001 ? '<div class="custMeta" style="color:#2e7d4f">📗 بستانکار: ' + fmtFa(-bal.debt) + ' گرم طلا</div>' : '') +
@@ -981,7 +998,7 @@ function renderCustList(){
       if(d.style.display === "none"){
         d.style.display = "block";
         d.innerHTML = cu.purchases.slice().reverse().map(x =>
-          '<div class="arcMeta">• ' + jdate(x.ts) + ' — ' + x.items.map(i => i.name).join("، ") + ' — ' + fmt(x.total) + ' تومان</div>'
+          '<div class="arcMeta">• ' + jdate(x.ts) + ' — ' + (x.items || []).map(i => i.name).join("، ") + ' — ' + fmt(x.total) + ' تومان</div>'
         ).join("") || '<div class="arcMeta">خریدی ثبت نشده.</div>';
       } else d.style.display = "none";
     };
@@ -1017,7 +1034,7 @@ function renderCustList(){
         const txs = jget(TX, []);
         txs.forEach(t => { if(t.phone === k) t.phone = np; });
         jset(TX, txs);
-        const arcs = jget(ARC, []);
+        const arcs = cleanArc(ARC);
         arcs.forEach(o => { if(o.phone === k) o.phone = np; });
         jset(ARC, arcs);
         saveCust(cc);
@@ -1437,7 +1454,7 @@ $("cPhone").addEventListener("input", () => {
   const ph = normPh($("cPhone").value), c = customers();
   if(c[ph]){
     $("cName").value = c[ph].name;
-    $("custHint").innerHTML = '💎 <b>' + c[ph].name + '</b> — ' + c[ph].points + ' امتیاز وفاداری — ' + c[ph].purchases.length + ' خرید قبلی';
+    $("custHint").innerHTML = '💎 <b>' + c[ph].name + '</b> — ' + c[ph].points + ' امتیاز وفاداری — ' + (c[ph].purchases || []).length + ' خرید قبلی';
   } else {
     $("custHint").textContent = "اگر مشتری در باشگاه باشد، نام و امتیازش خودکار نمایش داده می‌شود.";
   }
@@ -1463,7 +1480,7 @@ function renderArchive(){
     div.className = "arcItem";
     div.innerHTML =
       '<div class="arcTop"><span>👤 ' + o.customer + '</span><span>' + fmt(o.total) + ' تومان</span></div>' +
-      '<div class="arcMeta">' + jdate(o.ts) + ' — ' + o.items.length + ' قلم — سود: ' + fmt(o.sumPa) + ' تومان — نرخ روز: ' + fmt(o.price) + '</div>' +
+      '<div class="arcMeta">' + jdate(o.ts) + ' — ' + (o.items || []).length + ' قلم — سود: ' + fmt(o.sumPa) + ' تومان — نرخ روز: ' + fmt(o.price) + '</div>' +
       '<div class="arcBtns">' +
       '<button class="btn darkbtn aView">👁️ مشاهده</button>' +
       '<button class="btn goldbtn aPrint">🖨️ چاپ</button>' +
@@ -1480,13 +1497,16 @@ function renderArchive(){
         '<div class="arcMeta" style="font-weight:800;color:#8a6d1a">📱 ' + fa2en(o.phone || "—") + ' — شماره فاکتور: ' + fa2en(o.no || "—") + '</div>' +
         '<table style="width:100%;border-collapse:collapse;margin:8px 0;font-size:12.5px">' +
         '<tr style="background:#f7ecd0"><th style="padding:6px;text-align:right">کالا</th><th style="padding:6px">وزن</th><th style="padding:6px">اجرت</th><th style="padding:6px">سود</th><th style="padding:6px">مبلغ</th></tr>' +
-        o.items.map(i => '<tr><td style="padding:6px;border-bottom:1px dashed #e0d5b8">' + escHtml(i.name) + (i.code ? ' <span style="color:#999">[' + fa2en(i.code) + ']</span>' : '') + '</td><td style="padding:6px;text-align:center">' + fmtFa(i.wGram) + ' گرم</td><td style="padding:6px;text-align:center">' + fmtFa(i.making) + '٪</td><td style="padding:6px;text-align:center">' + fmtFa(i.profit) + '٪</td><td style="padding:6px;text-align:center">' + fmt(i.total) + '</td></tr>').join("") +
+        o.items.map(i => '<tr><td style="padding:6px;border-bottom:1px dashed #e0d5b8">' + escHtml(i.name) + (i.code ? ' <span style="color:#999">[' + fa2en(i.code) + ']</span>' : '') + '</td><td style="padding:6px;text-align:center">' + fmtFa(i.wGram) + ' گرم</td><td style="padding:6px;text-align:center">' + fmtFa(i.m !== undefined ? i.m : i.making) + '٪</td><td style="padding:6px;text-align:center">' + fmtFa(i.s !== undefined ? i.s : i.profit) + '٪</td><td style="padding:6px;text-align:center">' + fmt(i.total) + '</td></tr>').join("") +
         '</table>' +
+        '<div class="arcMeta">اصل قیمت طلا: ' + fmt(o.sumRaw !== undefined ? o.sumRaw : (o.items || []).reduce((a,x) => a + safe(o.price) * safe(x.wGram), 0)) + ' تومان</div>' +
+        '<div class="arcMeta">جمع اجرت: ' + fmt(o.sumMa !== undefined ? o.sumMa : (o.items || []).reduce((a,x) => a + safe(o.price) * safe(x.wGram) * safe(x.m !== undefined ? x.m : x.making) / 100, 0)) + ' تومان</div>' +
+        '<div class="arcMeta" style="font-weight:800;color:#8a6d1a">سود فاکتور: ' + fmt(o.sumPa !== undefined ? o.sumPa : Math.max(0, safe(o.total) - (o.sumRaw !== undefined ? o.sumRaw : (o.items || []).reduce((a,x) => a + safe(o.price) * safe(x.wGram), 0)) - (o.sumMa !== undefined ? o.sumMa : (o.items || []).reduce((a,x) => a + safe(o.price) * safe(x.wGram) * safe(x.m !== undefined ? x.m : x.making) / 100, 0)) - safe(o.tax))) + ' تومان</div>' +
         '<div class="arcMeta">قیمت نهایی: ' + fmt(o.total) + ' تومان</div>' +
         ((o.recv && o.recv.length) ? '<div class="arcMeta" style="font-weight:800;color:#8a6d1a;margin-top:4px">📥 طلای دریافتی از مشتری:</div>' +
           '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
           '<tr style="background:#f7ecd0"><th style="padding:5px;text-align:right">نوع</th><th style="padding:5px">وزن</th><th style="padding:5px">نرخ گرم</th><th style="padding:5px">مبلغ کسر</th></tr>' +
-          o.recv.map(r => '<tr><td style="padding:5px;border-bottom:1px dashed #e0d5b8">' + r.kind + '</td><td style="padding:5px;text-align:center">' + fmtFa(r.wGram) + ' گرم</td><td style="padding:5px;text-align:center">' + fmt(r.rate) + '</td><td style="padding:5px;text-align:center">' + fmt(r.amount) + '</td></tr>').join("") +
+          o.recv.map(r => '<tr><td style="padding:5px;border-bottom:1px dashed #e0d5b8">' + (r.kind || "—") + '</td><td style="padding:5px;text-align:center">' + fmtFa(r.wGram !== undefined ? r.wGram : r.weight) + ' گرم</td><td style="padding:5px;text-align:center">' + fmt(r.rate !== undefined && r.rate !== null ? r.rate : swapRate()) + '</td><td style="padding:5px;text-align:center">' + fmt(r.amount !== undefined && r.amount !== null ? r.amount : Math.round(safe(r.wGram !== undefined ? r.wGram : r.weight) * (r.rate !== undefined && r.rate !== null ? r.rate : swapRate()))) + '</td></tr>').join("") +
           '</table>' : '') +
         (safe(o.recvSum) > 0 ? '<div class="arcMeta">📥 جمع کسر طلای دریافتی: ' + fmt(o.recvSum) + ' تومان</div>' : '') +
         (safe(o.disc) > 0 ? '<div class="arcMeta">🏷️ تخفیف نقدی: ' + fmt(o.disc) + ' تومان</div>' : '') +
@@ -1600,10 +1620,10 @@ $("stSave").onclick = () => {
   }
   const typeName = STOCK_TYPES[code.slice(0, 2)] || "سایر";
   st.push({id: Date.now(), code: code, name: typeName,
-           kind: $("stKind").value, weight: w, making: parseNum($("stMaking").value),
+           model: $("stModel").value.trim(), kind: $("stKind").value, weight: w, making: parseNum($("stMaking").value),
            inTs: Date.now(), status: "موجود"});
   jset(STOCK, st);
-  $("stWG").value = ""; $("stWS").value = ""; $("stMaking").value = ""; $("stCode").value = "";
+  $("stWG").value = ""; $("stWS").value = ""; $("stMaking").value = ""; $("stCode").value = ""; $("stModel").value = "";
   renderStock(); renderCustDatalists();
   toast("✅ ثبت با موفقیت انجام شد — کد جنس: " + code);
 };
@@ -1642,7 +1662,7 @@ function renderStock(){
     const el = document.createElement("div");
     el.className = "arcItem";
     el.innerHTML =
-      '<div class="arcTop"><span>' + (KIND_ICON[x.kind] || "") + ' <b>' + fa2en(x.code) + '</b> — ' + escHtml(x.name) + '</span><span>' + fmtFa(x.weight) + ' گرم</span></div>' +
+      '<div class="arcTop"><span>' + (KIND_ICON[x.kind] || "") + ' <b>' + fa2en(x.code) + '</b> — ' + escHtml(x.name) + (x.model ? ' (' + escHtml(x.model) + ')' : '') + '</span><span>' + fmtFa(x.weight) + ' گرم</span></div>' +
       '<div class="arcMeta">' + x.kind + ' — اجرت ' + fmtFa(x.making) + '٪ — ورود: ' + jday(x.inTs) +
       (x.status === "فروخته‌شده" ? ' — ✅ فروخته‌شده به ' + escHtml(x.soldTo || "—") + ' در ' + jday(x.soldTs) : '') + '</div>' +
       (x.status !== "فروخته‌شده" ?
@@ -1665,7 +1685,7 @@ function stockPrintHtml(title, rows, sums, filterLabel){
     '<div class="ph">' + jday(Date.now()) + (filterLabel ? ' — ' + filterLabel : '') + ' — ' + rows.length + ' قلم موجود</div>' +
     '<table><tr><th>کد</th><th>شرح</th><th>نوع</th><th>وزن</th><th>اجرت</th><th>تاریخ ورود</th></tr>' +
     rows.map(x =>
-      '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name) + '</td><td>' + (KIND_ICON[x.kind]||"") + ' ' + x.kind + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>'
+      '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name + (x.model ? " (" + x.model + ")" : "")) + '</td><td>' + (KIND_ICON[x.kind]||"") + ' ' + x.kind + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>'
     ).join("") +
     '</table>' +
     Object.keys(sums).map(k => '<div class="sec">' + k + ': ' + fmtFa(sums[k]) + ' گرم</div>').join("") +
@@ -1693,7 +1713,7 @@ $("stPrintKind").onclick = () => {
     const sw = rows.reduce((a,x) => a + safe(x.weight), 0);
     html += '<h3 style="margin:14px 0 6px;font-size:14px;border-bottom:2px solid #c9a227;padding-bottom:4px">' + (KIND_ICON[k]||"") + ' ' + k + ' (' + rows.length + ' قلم — ' + fmtFa(sw) + ' گرم)</h3>' +
       '<table><tr><th>کد</th><th>شرح</th><th>وزن</th><th>اجرت</th><th>تاریخ ورود</th></tr>' +
-      rows.map(x => '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name) + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>').join("") +
+      rows.map(x => '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name + (x.model ? " (" + x.model + ")" : "")) + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>').join("") +
       '</table>';
   });
   html += '<div class="pf">این لیست توسط گالری کهربا صادر شده است.</div>';
@@ -1717,13 +1737,13 @@ function buildRpt(){
       const sums = {};
       avail.forEach(x => { sums[x.kind] = (sums[x.kind] || 0) + safe(x.weight); });
       text = "📦 موجودی انبار — " + jday(Date.now()) + "\n" +
-        avail.map(x => fa2en(x.code) + " — " + x.name + " — " + x.kind + " — " + fmtFa(x.weight) + " گرم — اجرت " + fmtFa(x.making) + "٪").join("\n") +
+        avail.map(x => fa2en(x.code) + " — " + x.name + (x.model ? " (" + x.model + ")" : "") + " — " + x.kind + " — " + fmtFa(x.weight) + " گرم — اجرت " + fmtFa(x.making) + "٪").join("\n") +
         "\nجمع کل: " + fmtFa(sw) + " گرم در " + fmt(avail.length) + " قلم" +
         Object.keys(sums).map(k => "\n" + k + ": " + fmtFa(sums[k]) + " گرم").join("");
       printHtml = '<div style="text-align:center">' + logo + '</div><h2 style="margin:0 0 4px">موجودی انبار</h2>' +
         '<div class="ph">' + jday(Date.now()) + ' — ' + avail.length + ' قلم</div>' +
         '<table><tr><th>کد</th><th>شرح</th><th>نوع</th><th>وزن</th><th>اجرت</th><th>ورود</th></tr>' +
-        avail.map(x => '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name) + '</td><td>' + x.kind + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>').join("") +
+        avail.map(x => '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name + (x.model ? " (" + x.model + ")" : "")) + '</td><td>' + x.kind + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>').join("") +
         '</table><div class="sec">جمع کل: ' + fmtFa(sw) + ' گرم</div>' +
         '<div class="pf">گالری کهربا</div>';
     } else {
@@ -1734,10 +1754,10 @@ function buildRpt(){
         if(!rows.length) return;
         const sw = rows.reduce((a,x) => a + safe(x.weight), 0);
         t2 += "\n" + (KIND_ICON[k]||"") + " " + k + " (" + rows.length + " قلم — " + fmtFa(sw) + " گرم):\n" +
-          rows.map(x => "  " + fa2en(x.code) + " — " + x.name + " — " + fmtFa(x.weight) + " گرم").join("\n");
+          rows.map(x => "  " + fa2en(x.code) + " — " + x.name + (x.model ? " (" + x.model + ")" : "") + " — " + fmtFa(x.weight) + " گرم").join("\n");
         h2 += '<h3 style="margin:12px 0 4px;font-size:13px">' + k + ' (' + rows.length + ' قلم — ' + fmtFa(sw) + ' گرم)</h3>' +
           '<table><tr><th>کد</th><th>شرح</th><th>وزن</th><th>اجرت</th><th>ورود</th></tr>' +
-          rows.map(x => '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name) + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>').join("") + '</table>';
+          rows.map(x => '<tr><td>' + fa2en(x.code) + '</td><td>' + escHtml(x.name + (x.model ? " (" + x.model + ")" : "")) + '</td><td>' + fmtFa(x.weight) + ' گرم</td><td>' + fmtFa(x.making) + '٪</td><td>' + jday(x.inTs) + '</td></tr>').join("") + '</table>';
       });
       text = "📦 موجودی انبار به تفکیک نوع — " + jday(Date.now()) + t2;
       printHtml = '<div style="text-align:center">' + logo + '</div><h2 style="margin:0 0 4px">موجودی انبار به تفکیک نوع</h2><div class="ph">' + jday(Date.now()) + '</div>' + h2 + '<div class="pf">گالری کهربا</div>';
@@ -1782,7 +1802,7 @@ function buildRpt(){
       txs.map(t => '<tr><td>' + jday(t.ts) + '</td><td>' + TX_LABEL[t.type] + '</td><td>' + fmtFa(t.weight) + ' گرم</td><td>' + (t.price ? fmt(t.price) : "—") + '</td></tr>').join("") +
       '</table><div class="pf">گالری کهربا</div>';
   } else if(mode === "exp"){
-    const exps = jget(EXP, []);
+    const exps = jget(EXP, []).filter(x => x && typeof x === "object");
     const total = exps.reduce((a,x) => a + safe(x.amount), 0);
     const EXP_CATS = {"rent": " اجاره", "salary": "حقوق", "utility": "قبوض", "other": "متفرقه"};
     const byCat = {};
@@ -2044,7 +2064,7 @@ function custReportData(ph){
   });
   return {
     cu: cu, ph: ph, invs: invs, ledger: ledger,
-    totalBuy: cu.purchases.reduce((a,x) => a + safe(x.total), 0),
+    totalBuy: (cu.purchases || []).reduce((a,x) => a + safe(x.total), 0),
     bal: {gold: g, debt: d}
   };
 }
@@ -2056,7 +2076,7 @@ function buildCustReport(ph){
   let html = '<div class="repHead">👤 <b>' + cu.name + '</b> — 📱 ' + fa2en(cu.ph) +
     '<br>عضو از: ' + jday(cu.created) + ' — تاریخ گزارش: ' + jdate(Date.now()) + '</div>';
   html += sec("💎 خلاصه پرونده", [
-    ["تعداد خرید", fmt(cu.purchases.length)],
+    ["تعداد خرید", fmt((cu.purchases || []).length)],
     ["جمع مبلغ خریدها", fmt(r.totalBuy) + " تومان"],
     ["امتیاز وفاداری", fmt(cu.points)],
     ["طلای نزد شما (امانی)", fmtFa(r.bal.gold) + " گرم"],
@@ -2086,7 +2106,7 @@ function custReportText(ph){
   let t = "👤 پرونده مشتری — گالری کهربا\n" +
     "نام: " + cu.name + "\nموبایل: " + fa2en(cu.ph) + "\nعضو از: " + jday(cu.created) + "\n" +
     "──────────────\n💎 خلاصه:\n" +
-    "تعداد خرید: " + fmt(cu.purchases.length) + "\n" +
+    "تعداد خرید: " + fmt((cu.purchases || []).length) + "\n" +
     "جمع خریدها: " + fmt(r.totalBuy) + " تومان\n" +
     "امتیاز وفاداری: " + fmt(cu.points) + "\n" +
     "طلای نزد گالری: " + fmtFa(r.bal.gold) + " گرم\n" +
@@ -2094,7 +2114,7 @@ function custReportText(ph){
     "──────────────\n🧾 خریدها:\n";
   if(!r.invs.length) t += "—\n";
   r.invs.slice().reverse().forEach(o => {
-    t += jday(o.ts) + " — " + o.items.map(i => i.name).join("، ") + " — " + fmt(o.total) + " تومان\n";
+    t += jday(o.ts) + " — " + (o.items || []).map(i => i.name).join("، ") + " — " + fmt(o.total) + " تومان\n";
   });
   t += "──────────────\n⚖️ دفتر طلا و بدهی:\n";
   if(!r.ledger.length) t += "—\n";
@@ -2112,14 +2132,14 @@ function printCustReport(ph){
   const cu = r.cu;
   let body =
     '<div class="sec">خلاصه پرونده</div><table>' +
-    '<tr><td>تعداد خرید</td><td>' + fmt(cu.purchases.length) + '</td></tr>' +
+    '<tr><td>تعداد خرید</td><td>' + fmt((cu.purchases || []).length) + '</td></tr>' +
     '<tr><td>جمع مبلغ خریدها</td><td>' + fmt(r.totalBuy) + ' تومان</td></tr>' +
     '<tr><td>امتیاز وفاداری</td><td>' + fmt(cu.points) + '</td></tr>' +
     '<tr><td>طلای نزد گالری</td><td>' + fmtFa(r.bal.gold) + ' گرم</td></tr>' +
     '<tr class="total"><td>بدهی طلا</td><td>' + (r.bal.debt > 0 ? fmtFa(r.bal.debt) + ' گرم' : (r.bal.debt < 0 ? 'بستانکار ' + fmtFa(-r.bal.debt) + ' گرم' : 'تسویه شده')) + '</td></tr></table>';
   if(r.invs.length){
     body += '<div class="sec">سابقه خریدها</div><table><tr><th>تاریخ</th><th>اقلام</th><th>مبلغ</th></tr>' +
-      r.invs.slice().reverse().map(o => '<tr><td>' + jday(o.ts) + '</td><td>' + o.items.map(i => i.name).join("، ") + '</td><td>' + fmt(o.total) + '</td></tr>').join("") + '</table>';
+      r.invs.slice().reverse().map(o => '<tr><td>' + jday(o.ts) + '</td><td>' + (o.items || []).map(i => i.name).join("، ") + '</td><td>' + fmt(o.total) + '</td></tr>').join("") + '</table>';
   }
   if(r.ledger.length){
     body += '<div class="sec">دفتر طلا و بدهی</div><table><tr><th>تاریخ</th><th>نوع</th><th>مقدار</th></tr>' +
